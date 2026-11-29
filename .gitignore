@@ -1,0 +1,20 @@
+# Build output
+target/
+out/
+*.class
+
+# IDE files
+nbproject/private/
+.idea/
+.vscode/
+*.iml
+
+# LaTeX build files
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
+
+# Saved reports from the menu (option 12)
+report.txt

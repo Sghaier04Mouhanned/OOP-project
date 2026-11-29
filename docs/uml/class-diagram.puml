@@ -1,0 +1,158 @@
+@startuml
+skinparam classAttributeIconSize 0
+skinparam linetype ortho
+skinparam shadowing false
+skinparam classBackgroundColor #FFFFFF
+skinparam classHeaderBackgroundColor #E3EEF9
+skinparam classBorderColor #2B2B2B
+skinparam arrowColor #2B2B2B
+skinparam classFontStyle bold
+hide empty members
+
+class ReportGenerator {
+  + getStationUtilization(station: ChargingStation, elapsed: int): double
+  + getCompletedSessions(reservations: List<Reservation>): List<ChargingSession>
+  + getAverageWaitingTime(reservations: List<Reservation>): double
+  + generateReport(manager: ChargingManager): String
+}
+
+class ChargingManager {
+  - currentTime: int
+  + registerVehicle(vehicle: ElectricVehicle): void
+  + addStation(station: ChargingStation): void
+  + addPort(stationId: String, portId: String, powerKw: double): ChargingPort
+  + setPortOutOfService(stationId: String, portId: String, value: boolean): void
+  + setStrategy(strategy: ChargingStrategy): void
+  + createReservation(vehicleId: String, stationId: String, target: double, priority: Priority): Reservation
+  + cancelReservation(reservationId: String): void
+  + findReservation(reservationId: String): Reservation
+  + getWaitingReservations(stationId: String): List<Reservation>
+  + advanceTime(minutes: int): void
+  - allocatePorts(): void
+  + getStations(): List<ChargingStation>
+  + getReservations(): List<Reservation>
+  + getCurrentTime(): int
+}
+
+class ChargingCalculator {
+  + getChargingPower(v: ElectricVehicle, p: ChargingPort): double
+  + calculateEnergy(v: ElectricVehicle, p: ChargingPort, target: double, minutes: int): double
+}
+
+interface ChargingStrategy {
+  + getName(): String
+  + selectNext(waiting: List<Reservation>): Reservation
+}
+
+class FirstComeFirstServedStrategy {
+  + getName(): String
+  + selectNext(waiting: List<Reservation>): Reservation
+}
+
+class PriorityBasedStrategy {
+  + getName(): String
+  + selectNext(waiting: List<Reservation>): Reservation
+}
+
+abstract class Vehicle {
+  - vehicleId: String
+  - model: String
+  + getVehicleId(): String
+  {abstract} + getDescription(): String
+}
+
+class ElectricVehicle {
+  - batteryCapacityKwh: double
+  - currentChargeKwh: double
+  - maxChargingPowerKw: double
+  + getChargeLevel(): double
+  + charge(energyKwh: double): void
+  + getDescription(): String
+}
+
+class Reservation {
+  - reservationId: String
+  - requestTime: int
+  - targetChargeLevel: double
+  - priority: Priority
+  - status: ReservationStatus
+  + startSession(port: ChargingPort, time: int): ChargingSession
+  + complete(time: int): void
+  + requeue(time: int): void
+  + cancel(time: int): void
+  + getDetails(): String
+}
+
+class ChargingStation {
+  - stationId: String
+  - name: String
+  + addPort(portId: String, powerKw: double): ChargingPort
+  + getPorts(): List<ChargingPort>
+  + getAvailablePorts(): List<ChargingPort>
+}
+
+class ChargingSession {
+  - startTime: int
+  - endTime: int
+  - energyDeliveredKwh: double
+  - status: SessionStatus
+  + addProgress(energyKwh: double, minutes: int): void
+  + complete(time: int): void
+  + interrupt(time: int): void
+}
+
+class ChargingPort {
+  - portId: String
+  - maxPowerKw: double
+  - status: PortStatus
+  - occupied: boolean
+  - occupiedMinutes: int
+  + isAvailable(): boolean
+  + occupy(): void
+  + release(): void
+  + setOutOfService(value: boolean): void
+  + recordUsage(minutes: int): void
+}
+
+enum ReservationStatus {
+  WAITING
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum Priority {
+  LOW
+  NORMAL
+  HIGH
+}
+
+enum SessionStatus {
+  IN_PROGRESS
+  COMPLETED
+  INTERRUPTED
+}
+
+enum PortStatus {
+  AVAILABLE
+  OCCUPIED
+  OUT_OF_SERVICE
+}
+
+Vehicle <|-- ElectricVehicle
+ChargingStrategy <|.. FirstComeFirstServedStrategy
+ChargingStrategy <|.. PriorityBasedStrategy
+ChargingStation "1" *--> "1..*" ChargingPort
+ChargingManager "1" *--> "0..*" Reservation : creates
+Reservation "1" *--> "0..*" ChargingSession
+ChargingManager o--> "0..*" ElectricVehicle : registers
+ChargingManager o--> "0..*" ChargingStation : manages
+ChargingManager o--> "1" ChargingStrategy : uses
+ChargingManager --> "1" ChargingCalculator
+Reservation "0..*" --> "1" ElectricVehicle
+Reservation "0..*" --> "1" ChargingStation : requested at
+ChargingSession "0..*" --> "1" ElectricVehicle : charges
+ChargingSession "0..*" --> "1" ChargingPort : occupies
+ChargingStrategy ..> Reservation : <<use>>
+ReportGenerator ..> ChargingManager : <<use>>
+@enduml

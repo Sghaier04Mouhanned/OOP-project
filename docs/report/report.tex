@@ -1,0 +1,829 @@
+\documentclass[11pt,a4paper]{article}
+
+% ================================================================== packages
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage{amsmath}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage[hidelinks]{hyperref}
+
+% ================================================================== style
+\definecolor{tbsblue}{RGB}{0,51,102}
+\definecolor{codebg}{RGB}{246,248,250}
+\definecolor{codegreen}{RGB}{0,110,60}
+\definecolor{codegray}{RGB}{120,120,120}
+
+% Text the team must confirm or complete before submission
+\newcommand{\teamcheck}[1]{\textit{#1}}
+
+\lstdefinestyle{java}{
+    language=Java,
+    backgroundcolor=\color{codebg},
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{tbsblue}\bfseries,
+    commentstyle=\color{codegreen}\itshape,
+    stringstyle=\color{codegray},
+    numbers=left,
+    numberstyle=\tiny\color{codegray},
+    frame=single,
+    rulecolor=\color{codegray!40},
+    breaklines=true,
+    showstringspaces=false,
+    tabsize=4,
+    xleftmargin=1.5em,
+    framexleftmargin=1.5em
+}
+\lstdefinestyle{console}{
+    language={},
+    backgroundcolor=\color{codebg},
+    basicstyle=\ttfamily\small,
+    frame=single,
+    rulecolor=\color{codegray!40},
+    breaklines=true,
+    numbers=none,
+    columns=fullflexible
+}
+\lstset{style=java}
+
+\setlength{\headheight}{14pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Smart EV Charging Management System}
+\fancyhead[R]{\small Tunis Business School}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+% ================================================================== document
+\begin{document}
+
+% ------------------------------------------------------------------ title page
+\begin{titlepage}
+    \centering
+    \includegraphics[width=0.35\textwidth]{tbs.png}\par
+    \vspace{1cm}
+    {\large Tunis Business School\par}
+    {\large Object-Oriented Programming (Java)\par}
+    \vspace{1.5cm}
+    {\color{tbsblue}\rule{\textwidth}{1.2pt}\par}
+    \vspace{0.4cm}
+    {\Huge\bfseries Smart Electric Vehicle\\[0.2cm] Charging Management System\par}
+    \vspace{0.3cm}
+    {\Large Final Project Report -- Project 3\par}
+    \vspace{0.4cm}
+    {\color{tbsblue}\rule{\textwidth}{1.2pt}\par}
+    \vspace{0.6cm}
+    \begin{minipage}{0.85\textwidth}
+        \centering
+        A Java console application that registers vehicles, manages stations
+        and ports, handles reservations and simulates charging, with
+        interchangeable policies for deciding who charges next.
+    \end{minipage}
+    \vspace{1.2cm}
+
+    \begin{tabular}{rl}
+        \textbf{Prepared by:}   & Oussama Boughdiri \\
+                                & Mouhanned Sghaier \\
+                                & Tasneem Skhiri \\
+                                & Mohammed Hadj Messaoud \\[0.3cm]
+        \textbf{Supervised by:} & Dr.\ Ameni Azzouz \\
+    \end{tabular}
+    \vfill
+    {\large Academic Year 2026--2027\par}
+\end{titlepage}
+
+% ------------------------------------------------------------------ contents
+\tableofcontents
+
+\vspace{1cm}
+\noindent\textbf{How this report is organised.}
+Sections 1 and 2 describe the system and how the code is organised.
+Sections 3 to 5 explain our design choices, compare the two allocation
+strategies and show how a third one is added. Sections 6 to 8 give results
+from the program and the tests. Every figure in this report was produced by
+running the submitted code (\texttt{Main demo} and \texttt{ChargingSystemTest}).
+Section 10 states which parts of the work were AI-assisted.
+
+\newpage
+
+% ================================================================== 1
+\section{Overview}
+
+Public charging stations have fewer ports than the vehicles that want them, so
+someone has to decide who plugs in next. The application simulates that
+situation. A user registers vehicles with a battery capacity and a current
+charge level, creates stations made of ports, and books charging. When a port
+is free it is assigned at once; when none is free the request joins a queue,
+and the selected allocation strategy picks the next vehicle every time a port is
+released. A simulated clock advances minute by minute, adds energy to each
+connected battery, and closes a session when its target charge level is
+reached.
+
+\subsection{Scope against the brief}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{5.2cm}L@{}}
+\toprule
+\textbf{Requirement (Project 3)} & \textbf{Where it is implemented} \\
+\midrule
+Register vehicles, battery capacity and charge level
+    & \texttt{ElectricVehicle}, \texttt{ChargingManager.registerVehicle}; menu option 1 \\
+Stations, ports and their availability
+    & \texttt{ChargingStation} (owns its ports), \texttt{ChargingPort} with \texttt{PortStatus}, \texttt{ChargingManager.addPort} / \texttt{setPortOutOfService}; options 2, 3, 10 \\
+Create, cancel and inspect reservations
+    & \texttt{ChargingManager}: \texttt{createReservation}, \texttt{cancelReservation}, \texttt{findReservation}; options 4 to 7 \\
+Simulate sessions and update charge levels
+    & \texttt{ChargingManager.advanceTime}, \texttt{ChargingSession.addProgress}, \texttt{ChargingCalculator}; option 8 \\
+Alternative charging priorities
+    & \texttt{ChargingStrategy} with \texttt{FirstComeFirstServedStrategy} and \texttt{PriorityBasedStrategy}; option 9 \\
+Utilization and completed sessions
+    & \texttt{ReportGenerator}; options 11 and 12 (screen and text file) \\
+At least three scenarios
+    & \texttt{ScenarioRunner}: contention, cancellation, strategy comparison, port failure and repair \\
+Tests for availability, allocation, battery
+    & \texttt{ChargingSystemTest}: 29 checks in 6 groups \\
+\bottomrule
+\end{tabularx}
+\caption{Requirements of the brief and where each one is implemented}
+\end{table}
+
+\subsection{Running the application}
+
+Compile in Windows PowerShell:
+\begin{lstlisting}[style=console]
+javac -d out (Get-ChildItem -Recurse -Filter *.java src,test).FullName
+\end{lstlisting}
+or in Git Bash, Linux or macOS:
+\begin{lstlisting}[style=console]
+javac -d out src/evcharging/*/*.java test/evcharging/*.java
+\end{lstlisting}
+Then run:
+\begin{lstlisting}[style=console]
+java -cp out evcharging.app.Main demo        # the four scenarios
+java -cp out evcharging.app.Main             # interactive menu, sample data preloaded
+java -cp out evcharging.ChargingSystemTest   # 29 tests
+\end{lstlisting}
+The folder is also a Maven project and opens directly in NetBeans
+(\textit{File $>$ Open Project}).
+
+% ================================================================== 2
+\section{Architecture}
+
+The code is split into five packages. Each package groups one kind of
+responsibility, and dependencies only point downward: the application layer
+talks to the service layer, the service layer to the model and to the strategy
+interface, and the model depends on nothing else in the project.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    pkg/.style={draw=tbsblue, fill=tbsblue!8, thick, rounded corners=2pt,
+                align=center, minimum width=4.6cm, minimum height=1.25cm, font=\small},
+    dep/.style={-{Stealth[length=2.5mm]}, thick, color=tbsblue}
+]
+    \node[pkg] (app) {\textbf{evcharging.app}\\ Main, ConsoleMenu, ScenarioRunner};
+    \node[pkg, right=1.6cm of app] (exc) {\textbf{evcharging.exception}\\ ChargingException + 4 subclasses,\\ InputCancelledException};
+    \node[pkg, below=1.2cm of app] (svc) {\textbf{evcharging.service}\\ ChargingManager, ChargingCalculator,\\ ReportGenerator};
+    \node[pkg, below=1.2cm of exc] (str) {\textbf{evcharging.strategy}\\ ChargingStrategy\\ + 2 implementations};
+    \node[pkg, below=1.2cm of svc, xshift=3.1cm, minimum width=8cm] (mod) {\textbf{evcharging.model}\\ Vehicle, ElectricVehicle, ChargingStation, ChargingPort,\\ Reservation, ChargingSession, 4 enums};
+
+    \draw[dep] (app) -- (svc);
+    \draw[dep] (app) -- (exc);
+    \draw[dep] (svc) -- (str);
+    \draw[dep] (svc) -- (exc);
+    \draw[dep] (svc.south) -- (svc.south |- mod.north);
+    \draw[dep] (str.south) -- (str.south |- mod.north);
+\end{tikzpicture}
+\caption{Package dependencies. Arrows read ``depends on''. Nothing points back up.}
+\end{figure}
+
+\subsection{UML class diagram}
+
+Figure~\ref{fig:uml}, on the following page, is the full class
+diagram. Three parts of the diagram answer the brief directly:
+\begin{itemize}[itemsep=1pt]
+    \item a \texttt{ChargingStation} owns its ports (filled diamond, 1 to 1..*):
+          ports are created inside the station and cannot exist without it;
+    \item a \texttt{Reservation} owns its \texttt{ChargingSession}s (1 to 0..*):
+          usually one, created when a port is assigned, and a new one if
+          charging resumes after a port failure;
+    \item \texttt{ChargingManager} holds the strategy through the
+          \texttt{ChargingStrategy} interface, never through a concrete class,
+          which is what makes the policies interchangeable.
+\end{itemize}
+
+\begin{figure}[p]
+    \centering
+    % The diagram is wider than tall: it is turned 90 degrees so it fills the page.
+    % To show it upright instead, remove "angle=90,".
+    \includegraphics[angle=90,width=\textwidth,height=0.86\textheight,keepaspectratio]{uml.png}
+    \caption{UML class diagram. Filled diamonds are composition, hollow
+    diamonds aggregation, the dashed triangle marks interface realization and
+    the solid triangle inheritance. Multiplicities are shown on every
+    association.}
+    \label{fig:uml}
+\end{figure}
+
+\subsection{Responsibilities}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}lL@{}}
+\toprule
+\textbf{Class} & \textbf{Responsibility} \\
+\midrule
+\texttt{Vehicle} (abstract) & Identity of any vehicle: an immutable id, a model, and equality based on the id. \\
+\texttt{ElectricVehicle} & Battery state. Validates capacity and charge, caps charging at capacity, reports the level in \%. \\
+\texttt{ChargingStation} & Creates and owns its ports, answers ``which ports are free''. Hands out copies of its port list. \\
+\texttt{ChargingPort} & One plug: power rating, status (\texttt{AVAILABLE}, \texttt{OCCUPIED}, \texttt{OUT\_OF\_SERVICE}), minutes used. \\
+\texttt{Reservation} & A request to charge: vehicle, station, arrival time, target level, priority, life cycle. Starts its session. \\
+\texttt{ChargingSession} & One period of charging on one port: energy delivered, start and end time, outcome. \\
+\texttt{ChargingManager} & Registry and clock. Validates requests, runs the simulation, reacts to port changes, asks the strategy who goes next. \\
+\texttt{ChargingCalculator} & All charging maths: effective power, energy per interval, time to target. No state. \\
+\texttt{ReportGenerator} & Station and port utilization, completed sessions, average waiting time, export to a text file. \\
+\texttt{ChargingStrategy} & The allocation contract: given the waiting reservations, return the one to serve. \\
+\bottomrule
+\end{tabularx}
+\caption{Responsibility of each main class}
+\end{table}
+
+% ================================================================== 3
+\section{Design decisions}
+
+These are the main design decisions and the reason behind each one.
+
+\subsection*{D1. The strategy is an interface, and the manager only knows the interface}
+\texttt{ChargingManager} stores a field of type \texttt{ChargingStrategy} and
+calls \texttt{strategy.selectNext(waiting)} inside \texttt{allocatePorts()}.
+Which implementation runs is decided at run time by the object, not by the
+manager's code. Switching policy is one call, \texttt{setStrategy(...)}, and the
+menu does it while the simulation is running. The interface also carries a
+default method \texttt{describe()} and a static factory
+\texttt{fromName("priority")}, so the menu needs no \texttt{if} chain over class
+names.
+
+\subsection*{D2. Allocation, station management and charging maths live in three different places}
+The brief asks for this separation explicitly. Stations only know their ports.
+\texttt{ChargingCalculator} only knows formulas: the effective power is the
+slower of the car and the port, and the energy delivered in $t$ minutes is
+\[
+    P = \min(P_{\text{car}},\, P_{\text{port}}), \qquad
+    E = \min\!\left(P \times \frac{t}{60} \times 0.95,\; E_{\text{needed}}\right)
+\]
+so a vehicle never receives more than what it still needs to reach its target.
+Allocation only lives in \texttt{allocatePorts()} plus the strategy. A change
+to the efficiency factor or to a policy touches one class.
+
+\subsection*{D3. Composition is enforced by the compiler, not only drawn in the diagram}
+The constructors of \texttt{ChargingPort} and \texttt{ChargingSession} have no
+access modifier, so they are package-private. Outside \texttt{evcharging.model},
+the only way to get a port is \texttt{station.addPort(...)} and the only way to
+get a session is \texttt{reservation.startSession(...)}. A port without a
+station, or a session without a reservation, cannot be written.
+
+\subsection*{D4. Inheritance is used once, for shared identity}
+The brief warns against inheritance without real shared and specialised
+behaviour. \texttt{Vehicle} holds what every vehicle shares (id, model,
+\texttt{equals}, \texttt{hashCode}, \texttt{toString});
+\texttt{ElectricVehicle} adds the battery and implements the abstract
+\texttt{getDescription()}. The id getter is \texttt{final}, so no subclass can
+change how vehicles are identified, and \texttt{toString()} calls the abstract
+method, so printing any vehicle runs its own description. Adding a hybrid or a
+bus is a new subclass; nothing above it changes.
+
+\subsection*{D5. State is an enum, and transitions are guarded}
+Ports, reservations and sessions each have an enum status. Methods refuse
+illegal moves instead of silently doing them: a port that is not available
+cannot be occupied, a reservation that is not \texttt{WAITING} cannot start a
+session, and a reservation already \texttt{CANCELLED} or \texttt{COMPLETED}
+cannot be cancelled again.
+
+\subsection*{D6. Arrival order is the natural order of a reservation}
+\texttt{Reservation} implements \texttt{Comparable<Reservation>}: earliest
+request time first, then creation order to break ties. Both strategies reuse
+\texttt{compareTo}, so ``who came first'' is defined in exactly one place.
+Priority-based allocation uses the declared order of the \texttt{Priority} enum
+(\texttt{LOW} $<$ \texttt{NORMAL} $<$ \texttt{HIGH}).
+
+\subsection*{D7. Business errors are checked exceptions; programming errors are not}
+An unknown vehicle, station or reservation, a duplicate registration, or an
+invalid booking throws a subclass of the checked \texttt{ChargingException}, so
+the compiler forces the menu and the scenarios to handle it. Invalid arguments
+inside the model (negative energy, empty id) throw
+\texttt{IllegalArgumentException}. In addition, the menu checks every answer as
+soon as it is typed and asks again when it is wrong, so the user sees one
+readable line, never a stack trace.
+
+\subsection*{D8. Objects protect their own data}
+All fields are private, ids are \texttt{final}, and every getter that returns a
+list returns a copy. Code outside a station cannot add or remove its ports, and
+code outside the manager cannot edit its list of reservations.
+
+\subsection*{D9. Changes in port supply trigger allocation, like changes in demand}
+The manager re-allocates ports when a reservation is created or cancelled, and
+also when the number of usable ports changes: \texttt{ChargingManager.addPort}
+and \texttt{setPortOutOfService} run the allocation at once. When a port fails
+during charging, the session is interrupted and the reservation goes back to
+the queue with its original arrival time (\texttt{Reservation.requeue}), so the
+vehicle moves to another free port immediately or keeps its place in the queue.
+A port also remembers that a vehicle is still plugged in while it is out of
+service: repairing it makes it \texttt{OCCUPIED} again, never
+\texttt{AVAILABLE}, so one port can never be given to two vehicles.
+
+% ================================================================== 4
+\section{Allocation strategies compared}
+
+Both strategies implement the same two-method contract and scan the waiting
+list once, so each decision costs $O(n)$ for $n$ waiting vehicles. They differ
+only in the rule used to pick.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}>{\bfseries}p{2.6cm}LL@{}}
+\toprule
+ & \textbf{First-Come-First-Served} & \textbf{Priority-Based} \\
+\midrule
+Rule & Earliest request, by \texttt{compareTo}. & Highest priority first; equal priorities fall back to arrival order. \\
+Fairness & Strict: no vehicle can be overtaken. & Urgent vehicles overtake; \texttt{LOW} requests can be overtaken repeatedly. \\
+Starvation & Impossible. & Possible for \texttt{LOW} under a steady stream of higher priorities. \\
+Predictability & A driver can tell their position in the queue. & Position depends on who arrives later. \\
+Best for & Public stations, equal customers. & Fleets with emergency or service vehicles. \\
+\bottomrule
+\end{tabularx}
+\caption{Qualitative comparison of the two strategies}
+\end{table}
+
+\subsection{Same input, two policies}
+
+Scenario 3 feeds four requests to a station with a single 50\,kW port, once per
+strategy. All vehicles start between 25\,\% and 50\,\% and want 70\,\%. The
+arrival times and priorities are identical in both runs; only the strategy
+changes.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    ybar,
+    bar width=16pt,
+    width=0.9\textwidth,
+    height=7cm,
+    ymin=0, ymax=90,
+    ylabel={Minutes waited before charging},
+    symbolic x coords={TAXI-1, CAR-2, AMBU-3, BUS-4},
+    xtick=data,
+    xticklabels={{TAXI-1\\ NORMAL, $t=0$}, {CAR-2\\ LOW, $t=2$}, {AMBU-3\\ HIGH, $t=5$}, {BUS-4\\ NORMAL, $t=9$}},
+    xticklabel style={align=center, font=\small},
+    nodes near coords,
+    nodes near coords style={font=\small},
+    enlarge x limits=0.18,
+    area legend,
+    legend columns=2,
+    legend style={at={(0.5,1.03)}, anchor=south, draw=none, font=\small,
+                  /tikz/every even column/.append style={column sep=0.6cm}},
+    ymajorgrids=true,
+    grid style={gray!25},
+    axis line style={gray!60}
+]
+\addplot[fill=codegray!70, draw=none] coordinates {(TAXI-1,0) (CAR-2,26) (AMBU-3,58) (BUS-4,76)};
+\addplot[fill=tbsblue, draw=none] coordinates {(TAXI-1,0) (CAR-2,64) (AMBU-3,23) (BUS-4,41)};
+\legend{First-Come-First-Served, Priority-Based}
+\end{axis}
+\end{tikzpicture}
+\caption{Waiting time per vehicle in scenario 3, measured by the program (\texttt{Main demo}).}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Measure} & \textbf{FCFS} & \textbf{Priority-Based} \\
+\midrule
+Order of service & TAXI-1, CAR-2, AMBU-3, BUS-4 & TAXI-1, AMBU-3, BUS-4, CAR-2 \\
+Ambulance (\texttt{HIGH}) wait & 58 min & 23 min \\
+Low-priority car wait & 26 min & 64 min \\
+Average wait & 40.0 min & 32.0 min \\
+Longest wait & 76 min (BUS-4) & 64 min (CAR-2) \\
+\bottomrule
+\end{tabular}
+\caption{Measured results of scenario 3}
+\end{table}
+
+The priority policy cut the ambulance's wait by 35 minutes and lowered the
+average by 8 minutes. The cost was paid by one vehicle: the \texttt{LOW} car
+waited 38 minutes longer than under FCFS. TAXI-1 is served at once in both runs
+because the port is free when it arrives, and a strategy is only consulted when
+there is a queue.
+
+\textbf{Trade-off.} Priority-based allocation is not ``better'': it moves
+waiting time from urgent vehicles to ordinary ones. With a constant stream of
+\texttt{HIGH} and \texttt{NORMAL} requests, a \texttt{LOW} request could wait
+indefinitely. Section~\ref{sec:limits} describes ageing, the usual fix.
+
+% ================================================================== 5
+\section{Adding a new strategy}
+\label{sec:newstrategy}
+
+A new policy is one new class. As an example, \emph{Lowest-Battery-First}
+serves the emptiest battery first. This class is not part of the submitted
+code: it was written as an illustration for this section (see
+Section~\ref{sec:ai}) and compiled against our code to check that the claim
+holds. With three vehicles at 60\,\%, 40\,\% and 10\,\% on one port, the
+10\,\% vehicle was served second, right after the one already plugged in, ahead
+of the 40\,\% one that had arrived before it.
+
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}
+package evcharging.strategy;
+
+import evcharging.model.Reservation;
+import java.util.List;
+
+public class LowestBatteryFirstStrategy implements ChargingStrategy {
+
+    @Override
+    public String getName() {
+        return "Lowest-Battery-First";
+    }
+
+    @Override
+    public Reservation selectNext(List<Reservation> waiting) {
+        Reservation best = null;
+        for (Reservation r : waiting) {
+            if (best == null) {
+                best = r;
+                continue;
+            }
+            double level = r.getVehicle().getChargeLevel();
+            double bestLevel = best.getVehicle().getChargeLevel();
+            // lower battery first; same level -> earlier request first
+            if (level < bestLevel
+                    || (level == bestLevel && r.compareTo(best) < 0)) {
+                best = r;
+            }
+        }
+        return best;   // null when nobody is waiting
+    }
+}
+\end{lstlisting}
+\end{minipage}
+
+\begin{enumerate}[itemsep=2pt]
+    \item Write the class above, implementing \texttt{getName()} and
+          \texttt{selectNext(...)}. \texttt{describe()} is inherited from the
+          interface's default method.
+    \item Optionally add its name to \texttt{ChargingStrategy.fromName(...)} so
+          the menu can select it by typing \texttt{lowest}.
+    \item Call \texttt{manager.setStrategy(new LowestBatteryFirstStrategy())}.
+\end{enumerate}
+
+No other class changes. \texttt{ChargingManager}, the reports and the tests
+compile against the interface, so they accept the new policy as they accept the
+existing two. This follows the open/closed principle: we extend the system by
+adding a class, without editing the existing ones.
+
+% ================================================================== 6
+\section{Scenarios and results}
+
+\texttt{ScenarioRunner} runs four scenarios, covering the two the brief requires
+(port contention and cancellation) plus a strategy comparison
+(Section~4) and a hardware failure. The figures below are copied from the
+program's output.
+
+\subsection{Scenario 1: port contention}
+
+Two vehicles, one 22\,kW port, FCFS. EV-101 (Renault Zoe, 30\,\% of 52\,kWh)
+books first and is connected immediately; EV-102 (Peugeot e-208, 20\,\% of
+50\,kWh, limited to 11\,kW) is queued. At $t=75$\,min EV-101 reaches 80\,\% and
+the port is released; in the same minute the strategy assigns it to EV-102,
+which reaches 60\,\% at $t=190$.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}llrrl@{}}
+\toprule
+\textbf{Vehicle} & \textbf{Session} & \textbf{Energy} & \textbf{Waited} & \textbf{Note} \\
+\midrule
+EV-101 & $t$ 0 $\rightarrow$ 75   & 26.00 kWh & 0 min  & 22 kW, limited by the port \\
+EV-102 & $t$ 75 $\rightarrow$ 190 & 20.00 kWh & 75 min & 11 kW, limited by the car \\
+\bottomrule
+\end{tabular}
+\caption{Completed charging sessions in scenario 1}
+\end{table}
+
+\textbf{Station utilization:} S1 was occupied 190 of 240 simulated minutes,
+\textbf{79.2\,\%}. Two sessions completed, 46.00\,kWh delivered in total,
+average wait 37.5\,min.
+
+\subsection{Scenario 2: reservation cancellation}
+
+One 50\,kW port, three bookings: R3 charging, R4 and R5 waiting. At $t=10$ the
+waiting R4 is cancelled and simply leaves the queue. The charging R3 is then
+cancelled: its session is marked \texttt{INTERRUPTED}, the port is released,
+and in the same minute it goes to R5. Two invalid operations are then attempted
+and refused with a readable message:
+
+\begin{lstlisting}[style=console]
+Trying to cancel R3 again...
+Refused as expected -> Reservation R3 cannot be cancelled because it is CANCELLED
+Inspecting unknown reservation R999...
+Refused as expected -> No reservation with id 'R999'
+\end{lstlisting}
+
+\subsection{Scenario 4: port failure during charging, then repair}
+
+Two ports (22\,kW and 7\,kW), both in use. At $t=30$ a technician marks P1 out of
+service. The session of EV-401 is interrupted at once at 23.8\,\%, and its
+reservation goes back to the queue, keeping its place from $t=0$; P2 is busy,
+so it waits. At $t=60$ P1 is repaired and EV-401 resumes charging on it in the
+same minute. EV-402 finishes normally on P2 at $t=199$ (22.00\,kWh,
+18.5\,\% $\rightarrow$ 100\,\%) and EV-401 reaches 80\,\% at $t=267$.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}lllrl@{}}
+\toprule
+\textbf{Vehicle} & \textbf{Session} & \textbf{Port} & \textbf{Energy} & \textbf{Outcome} \\
+\midrule
+EV-401 & $t$ 0 $\rightarrow$ 30   & P1 & 5.22 kWh  & \texttt{INTERRUPTED} (port failure) \\
+EV-401 & $t$ 60 $\rightarrow$ 267 & P1 & 35.98 kWh & \texttt{COMPLETED} \\
+EV-402 & $t$ 0 $\rightarrow$ 199  & P2 & 22.00 kWh & \texttt{COMPLETED} \\
+\bottomrule
+\end{tabular}
+\caption{Charging sessions in scenario 4}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Port} & \textbf{Power} & \textbf{Final status} & \textbf{Used (share of 360 min)} \\
+\midrule
+P1 & 22 kW & \texttt{AVAILABLE} & 237 min (65.8\,\%) \\
+P2 & 7 kW  & \texttt{AVAILABLE} & 199 min (55.3\,\%) \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{Station S4}} & \textbf{60.6\,\%} \\
+\bottomrule
+\end{tabular}
+\caption{Port utilization in scenario 4}
+\end{table}
+
+\subsection{How utilization is computed}
+
+\texttt{ReportGenerator} divides the minutes during which the station's ports
+were charging by the minutes they could have been charging:
+\[
+    U = \frac{\text{occupied minutes}}{\text{number of ports} \times \text{elapsed minutes}}
+\]
+Port-level figures are kept in a two-dimensional jagged array, one row per
+station and one column per port, because stations do not have the same number
+of ports. The report can be printed (option 11) or saved to a text file
+(option 12).
+
+% ================================================================== 7
+\section{Testing}
+
+\texttt{ChargingSystemTest} is a self-contained test runner: no external library
+is needed to grade it. It builds small systems in a known state, acts on them,
+and checks the result. All 29 checks pass on the submitted code.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.4cm}cL@{}}
+\toprule
+\textbf{Group} & \textbf{Tests} & \textbf{What is verified} \\
+\midrule
+Port and station availability & 4 & New ports are free; \texttt{occupy()} and \texttt{release()}; out-of-service ports stay unavailable until repaired; duplicate port ids are rejected. \\
+Battery level updates & 6 & 15 of 60\,kWh is 25\,\%; charging is capped at capacity; negative energy is rejected; power is the slower side; 30\,min at 22\,kW adds 10.45\,kWh; charging stops exactly at the target. \\
+Allocation policies & 5 & FCFS ignores priority; priority-based serves \texttt{HIGH} before an earlier \texttt{LOW}; ties use arrival order; an empty queue returns \texttt{null}; with one port the second vehicle waits and starts the minute the port frees. \\
+Reservations & 6 & Cancelling a waiting or a charging reservation; cancelling twice; unknown id; target below the current level; a port failure interrupts the session and puts the reservation back in the queue. \\
+Port supply changes & 5 & A repaired port and a newly added port are given to a waiting vehicle at once; a busy port that is broken and repaired is never given to a second vehicle; an interrupted vehicle keeps its place; a failing port moves the vehicle to a free port at once. \\
+Reporting & 3 & Utilization of 1 busy port out of 2 is 50\,\%; average waiting time with no vehicle served and after contention. \\
+\midrule
+\textbf{Total} & \textbf{29} & \textbf{29 passed, 0 failed} \\
+\bottomrule
+\end{tabularx}
+\caption{Automated tests}
+\end{table}
+
+\subsection{Edge cases handled}
+
+\begin{minipage}[t]{0.49\textwidth}
+\begin{itemize}[itemsep=1pt, leftmargin=1.2em]
+    \item Battery never exceeds capacity or goes below 0
+    \item Target level outside $(0, 100]$ refused
+    \item Booking a vehicle already at its target refused
+    \item One open reservation per vehicle
+    \item Booking a station with no ports refused
+    \item Cancelling a completed or cancelled booking refused
+\end{itemize}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}
+\begin{itemize}[itemsep=1pt, leftmargin=1.2em]
+    \item Unknown vehicle, station or reservation id
+    \item Port failure in the middle of a session (re-queued, not lost)
+    \item A repaired port is never given to two vehicles
+    \item Empty waiting queue (\texttt{null}, no error)
+    \item Ids are case-insensitive (\texttt{s1} finds \texttt{S1})
+    \item Decimal comma or point accepted (\texttt{52,5} or \texttt{52.5})
+    \item End of input closes the program cleanly
+\end{itemize}
+\end{minipage}
+
+\subsection{Manual testing of the console menu}
+\label{sec:manual}
+
+All 14 menu options of the first version of \texttt{ConsoleMenu} were exercised
+in 38 runs, including wrong ids, malformed numbers, empty input and an empty
+system. Options 8, 9, 11 and 0 behaved correctly in every run, and every
+checked exception reached the user as a one-line message. The problems found
+concerned input handling around the normal path. They were all fixed in the
+submitted version, as listed in Table~\ref{tab:fixes}.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}LL@{}}
+\toprule
+\textbf{Problem found} & \textbf{Fix in the submitted version} \\
+\midrule
+A wrong id in a multi-step option aborted it, and the answers already typed were read as menu choices. & Every answer is validated before the next prompt; a wrong answer repeats the same question. Typing \texttt{x} cancels the action. \\
+The end of the input stream (Ctrl+Z, Ctrl+D, a piped file) stopped the program with \texttt{NoSuchElementException}. & The menu checks \texttt{scanner.hasNextLine()} and exits cleanly. \\
+Numbers were printed with a decimal comma on a French locale but only read with a point. & Output always uses a point, and input accepts both. \\
+Option 10 treated any answer other than ``y'' as ``no'', which repaired a broken port. & Only y/yes/n/no are accepted; anything else is asked again. \\
+Reservation ids could not be found. & Every id question first lists the valid ids; option 13 also lists reservations. \\
+The demo option mixed 157 lines and 15 reservations into the live session. & Removed from the menu; the demo runs separately with the \texttt{demo} argument. \\
+Technical messages (kWh instead of \%, raw enum errors) and a station could be created with 0 ports. & Values are range-checked with plain messages; a new station is created together with its ports. \\
+\bottomrule
+\end{tabularx}
+\caption{Problems found by manual testing and how they were fixed}
+\label{tab:fixes}
+\end{table}
+
+A second round of testing targeted changes to the ports while vehicles were
+waiting or charging. It showed that the manager re-allocated ports when demand
+changed (reservations) but not when supply changed (ports). The cases below were
+found and fixed; each one is now covered by an automated test.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.4cm}LL@{}}
+\toprule
+\textbf{Case} & \textbf{Before the fix} & \textbf{After the fix} \\
+\midrule
+The only port is repaired while a vehicle waits & The vehicle stayed \texttt{WAITING} until time moved forward. & It starts charging at once. \\
+A second port is added while a vehicle waits & Same: the new port stayed unused. & It starts charging on the new port at once. \\
+A busy port is broken and repaired before time moves & The port became \texttt{AVAILABLE} with a live session: two vehicles on one plug. & The port goes back to \texttt{OCCUPIED}; no double booking. \\
+A port fails while another port is free & The reservation was cancelled for good and the vehicle never charged again. & The vehicle moves to the free port at once, or keeps its place in the queue. \\
+A port is marked out of service during charging & Detected only at the next simulation minute. & Handled immediately. \\
+\bottomrule
+\end{tabularx}
+\caption{Port-change problems found by testing and how they were fixed}
+\end{table}
+
+% ================================================================== 8
+\section{Course concepts in the code}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.2cm}L@{}}
+\toprule
+\textbf{Concept} & \textbf{Where to look} \\
+\midrule
+Classes, objects, packages & Five packages; \texttt{Main} is the only entry point. \\
+Encapsulation & Private fields everywhere, validating setters (\texttt{ElectricVehicle.setCurrentChargeKwh}), defensive copies of lists. \\
+Constructors, \texttt{this(...)}, overloading & \texttt{ElectricVehicle} has two constructors, the short one delegates; \texttt{createReservation} is overloaded. \\
+\texttt{static} members & \texttt{Reservation.nextNumber} id counter; \texttt{ChargingStrategy.fromName}; \texttt{ScenarioRunner}. \\
+Access modifiers & \texttt{protected} constructor in \texttt{Vehicle}; package-private constructors for composition. \\
+Inheritance, \texttt{super(...)} & \texttt{ElectricVehicle extends Vehicle}; exception hierarchy under \texttt{ChargingException}. \\
+Overriding \texttt{Object} methods & \texttt{equals}, \texttt{hashCode}, \texttt{toString} in \texttt{Vehicle}; \texttt{toString} in most model classes. \\
+\texttt{final} & \texttt{ChargingCalculator} class, \texttt{Vehicle.getVehicleId()}, constant \texttt{EFFICIENCY}, immutable ids. \\
+Abstract class and method & \texttt{Vehicle} and \texttt{getDescription()}. \\
+Interfaces & \texttt{ChargingStrategy} with a default and a static method; \texttt{Comparable<Reservation>}. \\
+Runtime polymorphism & \texttt{strategy.selectNext(...)} in \texttt{allocatePorts()}; an array of \texttt{ChargingStrategy} in scenario 3. \\
+\texttt{Scanner}, \texttt{switch}, loops, Strings & \texttt{ConsoleMenu}; \texttt{switch} on an enum in \texttt{Reservation.getDetails()}. \\
+Arrays & Parallel arrays and a 2D array in scenario 3; jagged 2D array in \texttt{ReportGenerator}. \\
+Collections and exceptions & \texttt{ArrayList}, \texttt{Iterator}; custom checked exceptions, \texttt{try}/\texttt{catch}/\texttt{finally}, \texttt{PrintWriter}. \\
+\bottomrule
+\end{tabularx}
+\caption{Course concepts and where they appear in the code}
+\end{table}
+
+% ================================================================== 9
+\section{Limitations and next steps}
+\label{sec:limits}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}LL@{}}
+\toprule
+\textbf{Limitation} & \textbf{Next step} \\
+\midrule
+Priority-based allocation can starve \texttt{LOW} requests. & Ageing: raise a request's effective priority for every $N$ minutes it waits. \\
+One strategy is shared by all stations. & Store the strategy per station, so a hospital station and a mall station can use different rules. \\
+Data lives in memory only. & Save and load vehicles and reservations from a file or a database. \\
+Time advances one minute per step. & An event-driven clock that jumps to the next completion would be faster on long simulations. \\
+\bottomrule
+\end{tabularx}
+\caption{Known limitations}
+\end{table}
+
+% ================================================================== 10
+\section{Use of AI tools}
+\label{sec:ai}
+
+The course requires us to separate our own work from AI-assisted work. The
+table states what was done by the team and where an AI tool was used.
+\teamcheck{Text in italics must be confirmed or completed by the team before
+submission.}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.2cm}L@{}}
+\toprule
+\textbf{Part of the work} & \textbf{Who did it} \\
+\midrule
+UML class diagram & \teamcheck{[Team to state who drew it and with which tool.]} \\
+Design and Java source code & \teamcheck{The Java code was written with an AI coding assistant (Claude, Anthropic) following the team's UML class diagram, then run, reviewed and tested by the team. [Team to complete.]} \\
+Automated tests (\texttt{ChargingSystemTest}) & \teamcheck{Written with the AI coding assistant; reviewed and run by the team. [Team to confirm.]} \\
+Manual testing of the menu (Section~\ref{sec:manual}) & The 38 test runs were carried out with an AI coding assistant on our code; the team reviewed the findings. The input-handling fixes were then implemented with the assistant. \\
+Lowest-Battery-First example (Section~\ref{sec:newstrategy}) & Written by an AI assistant as an example for this report. Not part of the submitted code. \\
+This report and the presentation & Drafted with an AI assistant (Claude, Anthropic) from our source code and the output of our program, then reviewed and edited by the team. \\
+\bottomrule
+\end{tabularx}
+\caption{Declaration of AI-assisted work}
+\end{table}
+
+Every figure in Sections 4 and 6 comes from
+\texttt{java -cp out evcharging.app.Main demo}, and every test result from
+\texttt{java -cp out evcharging.ChargingSystemTest}, run on the submitted code.
+Anyone can reproduce them with the commands in Section~1.2.
+
+% ------------------------------------------------------------------ references
+\section*{References}
+\addcontentsline{toc}{section}{References}
+
+\begin{enumerate}[label={[\arabic*]}, itemsep=2pt]
+    \item \emph{Java OOP Project Description 2026, Project 3: Smart Electric
+          Vehicle Charging Management System.} Course document, Tunis Business
+          School.
+    \item A.\ Azzouz, \emph{Object-Oriented Programming in Java}, course
+          slides, Tunis Business School, 2025: Chapter 1 (Introduction to OOP),
+          Chapter 2 (Abstraction and Encapsulation), Chapter 3 (Inheritance and
+          Polymorphism), Chapter 4 (Abstract Classes and Interfaces), Chapter 5
+          (Java Applications), Chapter 6 (Arrays and Methods), Chapter 7
+          (ArrayList and Java Collections), Chapter 8 (Exceptions).
+\end{enumerate}
+
+% ================================================================== 11
+\section{Team}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{5cm}L@{}}
+\toprule
+\textbf{Member} & \textbf{Contribution} \\
+\midrule
+Oussama Boughdiri       & \teamcheck{[to complete]} \\
+Mouhanned Sghaier       & \teamcheck{[to complete]} \\
+Tasneem Skhiri          & \teamcheck{[to complete]} \\
+Mohammed Hadj Messaoud  & \teamcheck{[to complete]} \\
+\bottomrule
+\end{tabularx}
+\caption{Team members and contributions}
+\end{table}
+
+All members took part in the design discussions, and each member is prepared
+to explain and demonstrate the whole application.
+
+\end{document}
