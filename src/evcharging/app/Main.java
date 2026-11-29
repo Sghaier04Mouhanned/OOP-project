@@ -8,20 +8,14 @@ import java.util.Locale;
 import java.util.Scanner;
 
 /**
- * Entry point.
- *   java -cp out evcharging.app.Main          -> interactive menu (with sample data)
- *   java -cp out evcharging.app.Main demo     -> runs the 4 demo scenarios
+ * Entry point: starts the interactive menu with sample data.
+ *   java -cp out evcharging.app.Main
  */
 public class Main {
 
     public static void main(String[] args) {
         // Print decimals with a point (40.0%) on every computer, not 40,0% on French/Arabic settings
         Locale.setDefault(Locale.US);
-
-        if (args.length > 0 && args[0].equalsIgnoreCase("demo")) {
-            ScenarioRunner.runAll();
-            return;
-        }
 
         Scanner scanner = new Scanner(System.in);
         try {
